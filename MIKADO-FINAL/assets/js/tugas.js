@@ -1,8 +1,0 @@
-/* Daftar tugas perkembangan (sama dengan aplikasi MIKAdO lama; mencakup usia 0-6 tahun). */
-MIKADO.TUGAS={'Usia 0 - 6 Bulan':[['KP1','Mata melirik ke kanan dan ke kiri'],['TS2','Membalas senyum pada orang lain'],['GK3','Menegakkan kepala saat ditengkurapkan'],['GK4','Miring sendiri / Tengkurap mandiri'],['KA5','Mengeluarkan 3 suara berbeda (mengoceh)']],
-'Usia 6 - 12 Bulan':[['GH6','Meraih dan memegang benda di hadapannya'],['GK7','Duduk sendiri tanpa dibantu'],['GH8','Membuka tutup mainan/kotak'],['TS9','Aktif bermain "Ciluk-ba"'],['GH10','Mengambil benda dengan ibu jari dan telunjuk']],
-'Usia 1 - 2 Tahun':[['GK12','Berjalan sendiri tanpa berpegangan'],['MD14','Minum dari gelas sendiri tanpa tumpah'],['KA16','Menyebut 2 kata berbeda dengan benar']],
-'Usia 2 - 3 Tahun':[['GK24','Berlari tanpa sering jatuh'],['GH26','Mencoret-coret dengan alat tulis'],['KA28','Merangkai kalimat tanya atau sangkal'],['MD31','Membuka baju dan melepas celana sendiri']],
-'Usia 3 - 4 Tahun':[['GK34','Berdiri dengan satu kaki tanpa berpegangan'],['GH36','Menggambar garis lurus atau lingkaran'],['KC38','Mengenal dan menyebutkan minimal 1 warna'],['TS40','Mulai bermain bersama teman sebaya']],
-'Usia 4 - 5 Tahun':[['GK42','Melompat dengan satu kaki'],['GH45','Menggambar orang dengan minimal 3 bagian tubuh'],['KA47','Menceritakan kejadian sehari-hari dengan lancar'],['MD50','Mencuci dan mengeringkan tangan sendiri']],
-'Usia 5 - 6 Tahun':[['GK51','Berjalan lurus berganti kaki tanpa jatuh'],['GH53','Menggunting kertas mengikuti pola garis'],['KA56','Menghafal sajak atau bernyanyi lagu anak'],['TS58','Mentaati aturan permainan kelompok/berbagi']]};
