@@ -1,0 +1,71 @@
+<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Riwayat | MIKAdO</title><link rel="stylesheet" href="css/mikado.css"></head><body><p style="padding:2rem" role="status">Memuat…</p>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="js/config.js"></script><script src="js/app.js"></script><script src="js/shell.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const tgl=t=>new Date(t+'T00:00:00').toLocaleDateString('id-ID',{day:'numeric',month:'long',year:'numeric'});
+const IMUN=[['HB-0','HB-0 (0-7 hari)'],['BCG','BCG'],['Polio 1','Polio 1'],['DPT-HB-Hib 1','DPT-HB-Hib 1'],['DPT-HB-Hib 2','DPT-HB-Hib 2'],['Polio 2/3/4','Polio 2/3/4'],['Campak/Rubella','Campak / Rubella'],['DPT Lanjutan','DPT Lanjutan']];
+const ASI={Ya:'Ya',Tidak:'Tidak',Proses:'Masih proses'};
+const imunisasiTeks=a=>a.length?a.join(', '):'Belum ada';
+const imunisasiList=s=>s&&s!=='Belum ada'?s.split(',').map(x=>x.trim()).filter(Boolean):[];
+function galatDb(e){return e.code==='42501'?'Anda tidak memiliki izin untuk tindakan ini.':e.code==='23514'?'Nilai tidak memenuhi aturan data. Periksa kembali isian.':galatId(e);}
+mulaiHalaman('riwayat','Riwayat Kesehatan Anak',async(box,p)=>{
+  const admin=p.role==='admin';let anak=null,rows=[],hapus=null;
+  box.innerHTML=`<div class="kop-cetak"><div class="merek">MIK<i>AdO</i></div><p>Manajemen Informasi Kesehatan Anak dan Orangtua</p><p>Instagram @hmpsmikes · @d4_rekam_medis</p><h2>Laporan Riwayat Kesehatan &amp; Imunisasi Anak</h2><p id="kop-anak"></p></div>
+  <div id="pesan" class="pesan" role="alert" hidden></div>
+  <section class="panel"><div class="judul-panel"><h2>${admin?'Cari data':'Pilih anak'}</h2></div><form id="f-cari" class="bar-cari">${admin
+   ?'<input id="q" inputmode="numeric" placeholder="NIK (16 digit) atau No. KMS (6 digit)" aria-label="NIK atau No. KMS" required><button class="btn btn-utama">Tampilkan data</button><button type="button" class="btn btn-sekunder" id="btn-reset">Reset</button>'
+   :'<select id="pilih" aria-label="Pilih anak"></select>'}</form></section>
+  <section class="panel" style="margin-top:1rem"><div id="hasil"></div></section>
+  <dialog id="d-tambah"><form id="f-tambah"><h2>Tambah riwayat kesehatan</h2>
+   <label for="r-tgl">Tanggal pencatatan</label><input id="r-tgl" type="date" required>
+   <fieldset style="border:0;padding:0;margin:.9rem 0 0"><legend style="font-weight:500;padding:0">Imunisasi yang telah diberikan</legend>${IMUN.map(([v,l],i)=>`<label style="display:flex;gap:.5rem;align-items:center;font-weight:400;margin:.25rem 0"><input type="checkbox" name="imun" value="${v}" style="width:auto;min-height:0"> ${l}</label>`).join('')}</fieldset>
+   <label for="r-vit">Pemberian vitamin A</label><select id="r-vit"><option>Belum Diberikan</option><option>Kapsul Biru (6-11 Bulan)</option><option>Kapsul Merah (1-5 Tahun)</option></select>
+   <label for="r-asi">Lulus ASI eksklusif (0-6 bulan)?</label><select id="r-asi"><option value="Proses">Masih proses (&lt; 6 bulan)</option><option value="Ya">Ya, lulus ASI eksklusif</option><option value="Tidak">Tidak lulus / susu formula</option></select>
+   <label for="r-cat">Riwayat penyakit / alergi / rawat inap</label><textarea id="r-cat" rows="3" placeholder="Tuliskan jika anak memiliki alergi atau pernah rawat inap"></textarea>
+   <div id="r-galat" class="pesan pesan-galat" role="alert" hidden></div>
+   <div class="aksi-form"><button type="button" class="btn btn-sekunder" data-tutup>Batal</button><button class="btn btn-utama">Simpan riwayat</button></div></form></dialog>
+  <dialog id="d-hapus"><h2>Hapus riwayat?</h2><p id="h-teks"></p><div class="aksi-form"><button class="btn btn-sekunder" data-tutup>Batal</button><button class="btn btn-bahaya" id="h-ok">Hapus</button></div></dialog>`;
+  const pesan=(t,k)=>{const e=$('pesan');e.className='pesan '+k;e.textContent=t;e.hidden=false;};
+  document.querySelectorAll('[data-tutup]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
+  function tampil(){const h=$('hasil');
+    if(!anak){h.innerHTML='<div class="kosong"><p>Masukkan NIK atau No. KMS di atas untuk menampilkan riwayat kesehatan.</p></div>';return;}
+    $('kop-anak').textContent=`${anak.nama_lengkap} · No. KMS ${anak.no_register_kms} · lahir ${tgl(anak.tanggal_lahir)} · dicetak ${tgl(new Date().toISOString().slice(0,10))}`;
+    let s=`<div class="judul-panel"><p><strong>${esc(anak.nama_lengkap)}</strong> · No. KMS ${esc(anak.no_register_kms)}</p>${admin?'<div class="aksi-form" style="margin:0"><button class="btn btn-sekunder" id="btn-cetak">Cetak laporan</button><button class="btn btn-utama" id="btn-tambah">Tambah riwayat</button></div>':''}</div>`;
+    s+=rows.length?`<div class="gulir"><table class="tabel"><thead><tr><th>Tanggal catat</th><th>Imunisasi diberikan</th><th>Vitamin A</th><th>ASI eksklusif</th><th>Riwayat penyakit / alergi</th>${admin?'<th class="noprint">Aksi</th>':''}</tr></thead><tbody>${rows.map(d=>`<tr>
+      <td data-label="Tanggal catat">${tgl(d.tanggal_catat)}</td><td data-label="Imunisasi">${imunisasiList(d.riwayat_imunisasi).map(x=>`<span class="badge badge-ok">${esc(x)}</span> `).join('')||'<span class="badge">Belum ada</span>'}</td>
+      <td data-label="Vitamin A">${esc(d.vitamin_a||'-')}</td><td data-label="ASI eksklusif">${esc(ASI[d.asi_eksklusif]||d.asi_eksklusif)}</td>
+      <td data-label="Penyakit / alergi" style="white-space:pre-line">${esc(d.riwayat_penyakit_alergi&&d.riwayat_penyakit_alergi.trim()&&d.riwayat_penyakit_alergi.trim()!=='-'?d.riwayat_penyakit_alergi:'-')}</td>
+      ${admin?`<td data-label="Aksi" class="noprint"><button class="btn btn-sekunder" data-hapus="${d.id_riwayat}">Hapus</button></td>`:''}</tr>`).join('')}</tbody></table></div>`
+     :`<div class="kosong"><p>Belum ada riwayat kesehatan yang tercatat.${admin?' Klik "Tambah riwayat" untuk mencatat yang pertama.':''}</p></div>`;
+    h.innerHTML=s;}
+  async function muat(){const {data,error}=await sb.from('riwayat_kesehatan').select('*').eq('nik_anak',anak.nik_anak).order('tanggal_catat',{ascending:false}).order('id_riwayat',{ascending:false});
+    if(error){pesan(galatDb(error),'pesan-galat');return;}rows=data;tampil();}
+  $('hasil').onclick=e=>{$('pesan').hidden=true;
+    if(e.target.closest('#btn-cetak'))return window.print();
+    if(e.target.closest('#btn-tambah')){$('f-tambah').reset();$('r-galat').hidden=true;$('r-tgl').value=new Date().toISOString().slice(0,10);$('r-tgl').max=$('r-tgl').value;$('r-tgl').min=anak.tanggal_lahir;$('d-tambah').showModal();return;}
+    const bh=e.target.closest('[data-hapus]');if(bh){hapus=rows.find(r=>r.id_riwayat==bh.dataset.hapus);$('h-teks').textContent=`Riwayat ${anak.nama_lengkap} tanggal ${tgl(hapus.tanggal_catat)} akan dihapus permanen.`;$('d-hapus').showModal();}};
+  $('f-tambah').onsubmit=async e=>{e.preventDefault();const b=e.submitter,g=$('r-galat');g.hidden=true;b.disabled=true;
+    const im=[...document.querySelectorAll('input[name=imun]:checked')].map(x=>x.value),cat=$('r-cat').value.trim();
+    const {error}=await sb.from('riwayat_kesehatan').insert({nik_anak:anak.nik_anak,tanggal_catat:$('r-tgl').value,riwayat_imunisasi:imunisasiTeks(im),asi_eksklusif:$('r-asi').value,vitamin_a:$('r-vit').value,riwayat_penyakit_alergi:cat||null});
+    b.disabled=false;if(error){g.textContent=galatDb(error);g.hidden=false;return;}
+    $('d-tambah').close();await muat();pesan('Riwayat kesehatan berhasil ditambahkan.','pesan-info');};
+  $('h-ok').onclick=async()=>{const b=$('h-ok');b.disabled=true;const {data,error}=await sb.from('riwayat_kesehatan').delete().eq('id_riwayat',hapus.id_riwayat).select();
+    b.disabled=false;$('d-hapus').close();
+    if(error||!data.length){pesan(error?galatDb(error):'Data tidak terhapus. Anda tidak memiliki izin.','pesan-galat');return;}
+    await muat();pesan('Riwayat kesehatan dihapus.','pesan-info');};
+  async function pilihAnak(q){const {data,error}=await sb.from('anak').select('*').or(`nik_anak.eq.${q},no_register_kms.eq.${q}`);
+    if(error){pesan(galatDb(error),'pesan-galat');return;}
+    if(!data.length){anak=null;tampil();pesan('Data tidak ditemukan. Periksa kembali NIK atau No. KMS.','pesan-galat');return;}anak=data[0];await muat();}
+  if(admin){
+    $('f-cari').onsubmit=e=>{e.preventDefault();$('pesan').hidden=true;const q=$('q').value.trim();if(!/^(\d{6}|\d{16})$/.test(q)){pesan('Masukkan NIK 16 digit atau No. KMS 6 digit.','pesan-galat');return;}pilihAnak(q);};
+    $('btn-reset').onclick=()=>{$('pesan').hidden=true;$('q').value='';anak=null;rows=[];tampil();};
+    const c=new URLSearchParams(location.search).get('cari');if(c&&/^(\d{6}|\d{16})$/.test(c)){$('q').value=c;pilihAnak(c);}else tampil();
+  } else {const {data,error}=await sb.from('anak').select('*').order('nama_lengkap');
+    if(error){pesan(galatDb(error),'pesan-galat');return;}
+    if(!data.length){$('f-cari').hidden=true;$('hasil').innerHTML='<div class="kosong"><p>Belum ada data anak.</p></div>';return;}
+    $('pilih').innerHTML=data.map(d=>`<option value="${esc(d.nik_anak)}">${esc(d.nama_lengkap)}</option>`).join('');
+    $('pilih').onchange=()=>{anak=data.find(d=>d.nik_anak===$('pilih').value);muat();};anak=data[0];muat();}
+});
+</script></body></html>

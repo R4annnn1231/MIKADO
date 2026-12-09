@@ -1,0 +1,55 @@
+<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Masuk | MIKAdO</title><link rel="stylesheet" href="css/mikado.css"></head><body>
+<main class="masuk">
+ <aside class="masuk-sisi"><div><div class="merek">MIK<i>AdO</i></div><p>Manajemen Informasi Kesehatan Anak dan Orangtua</p></div>
+  <div class="sosial"><a href="https://instagram.com/hmpsmikes" target="_blank" rel="noopener">Instagram @hmpsmikes</a><a href="https://instagram.com/d4_rekam_medis" target="_blank" rel="noopener">Instagram @d4_rekam_medis</a></div></aside>
+ <section class="masuk-isi"><div class="panel">
+  <div class="tabs" role="tablist"><button class="tab" role="tab" id="t-masuk" aria-selected="true" aria-controls="f-masuk">Masuk</button><button class="tab" role="tab" id="t-daftar" aria-selected="false" aria-controls="f-daftar">Daftar orang tua</button></div>
+  <div id="peringatan" class="pesan pesan-waspada" hidden>Kunci Supabase belum diisi di <code>js/config.js</code>.</div>
+  <form id="f-masuk" novalidate><h1>Masuk</h1>
+   <label for="m-email">Email</label><input id="m-email" type="email" autocomplete="email" required>
+   <label for="m-pass">Password</label><input id="m-pass" type="password" autocomplete="current-password" required>
+   <button class="btn btn-utama btn-penuh" type="submit">Masuk</button><div class="pesan pesan-galat" id="g-masuk" role="alert" hidden></div></form>
+  <form id="f-daftar" novalidate hidden><h1>Daftar orang tua</h1>
+   <div class="grid2"><div><label for="d-email">Email</label><input id="d-email" type="email" autocomplete="email" required></div>
+   <div><label for="d-user">Username</label><input id="d-user" autocomplete="username" required></div></div>
+   <label for="d-pass">Password</label><input id="d-pass" type="password" minlength="8" autocomplete="new-password" required><small class="bantu">Minimal 8 karakter.</small>
+   <h2 style="margin-top:1.5rem">Data anak</h2>
+   <label for="d-nama">Nama lengkap anak</label><input id="d-nama" required>
+   <label for="d-nik">NIK anak</label><input id="d-nik" inputmode="numeric" pattern="[0-9]{16}" maxlength="16" required><small class="bantu">16 digit angka, sesuai Kartu Keluarga.</small>
+   <div class="grid2"><div><label for="d-lahir">Tanggal lahir</label><input id="d-lahir" type="date" required></div>
+   <div><label for="d-jk">Jenis kelamin</label><select id="d-jk" required><option value="">Pilih</option><option value="L">Laki-laki</option><option value="P">Perempuan</option></select></div></div>
+   <label for="d-ortu">Nama orang tua</label><input id="d-ortu" required>
+   <label for="d-alamat">Alamat lengkap</label><input id="d-alamat" required>
+   <label for="d-pos">Posyandu terdaftar</label><input id="d-pos" required>
+   <div class="grid2"><div><label for="d-bb">Berat lahir (kg)</label><input id="d-bb" type="number" step="0.01" min="0" inputmode="decimal"></div>
+   <div><label for="d-pb">Panjang lahir (cm)</label><input id="d-pb" type="number" step="0.1" min="0" inputmode="decimal"></div></div>
+   <button class="btn btn-utama btn-penuh" type="submit">Buat akun</button><div class="pesan" id="g-daftar" role="alert" hidden></div></form>
+ </div></section></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="js/config.js"></script><script src="js/app.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+if(MIKADO_CONFIG.key.includes('ISI_DI_SINI'))$('peringatan').hidden=false;
+$('d-lahir').max=new Date().toISOString().slice(0,10);
+function tab(masuk){$('f-masuk').hidden=!masuk;$('f-daftar').hidden=masuk;
+  $('t-masuk').setAttribute('aria-selected',masuk);$('t-daftar').setAttribute('aria-selected',!masuk);}
+$('t-masuk').onclick=()=>tab(true);$('t-daftar').onclick=()=>tab(false);
+function pesan(el,teks,kelas){el.className='pesan '+kelas;el.textContent=teks;el.hidden=false;}
+profil().then(p=>{if(p)location.replace('dashboard.html');});
+$('f-masuk').onsubmit=async e=>{e.preventDefault();const b=e.submitter;b.disabled=true;$('g-masuk').hidden=true;
+  const {error}=await sb.auth.signInWithPassword({email:$('m-email').value.trim(),password:$('m-pass').value});
+  if(error){pesan($('g-masuk'),galatId(error),'pesan-galat');b.disabled=false;}else location.replace('dashboard.html');};
+$('f-daftar').onsubmit=async e=>{e.preventDefault();const b=e.submitter,g=$('g-daftar');g.hidden=true;
+  if(!/^[0-9]{16}$/.test($('d-nik').value)){pesan(g,'NIK anak harus tepat 16 digit angka.','pesan-galat');return;}
+  if($('d-pass').value.length<8){pesan(g,'Password minimal 8 karakter.','pesan-galat');return;}
+  if(!$('d-jk').value){pesan(g,'Pilih jenis kelamin anak.','pesan-galat');return;}
+  b.disabled=true;
+  const {data,error}=await sb.auth.signUp({email:$('d-email').value.trim(),password:$('d-pass').value,options:{data:{
+    username:$('d-user').value.trim(),nik_anak:$('d-nik').value,nama_anak:$('d-nama').value.trim(),tanggal_lahir:$('d-lahir').value,
+    jenis_kelamin:$('d-jk').value,nama_ortu:$('d-ortu').value.trim(),alamat_lengkap:$('d-alamat').value.trim(),
+    posyandu_terdaftar:$('d-pos').value.trim(),bb_lahir:$('d-bb').value,pb_lahir:$('d-pb').value}}});
+  if(error){pesan(g,galatId(error),'pesan-galat');b.disabled=false;return;}
+  if(data.session)location.replace('dashboard.html');
+  else{pesan(g,'Akun dibuat. Buka email Anda dan klik tautan konfirmasi, lalu masuk.','pesan-info');b.disabled=false;}};
+</script></body></html>

@@ -1,0 +1,83 @@
+<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pusat Audit | MIKAdO</title><link rel="stylesheet" href="css/mikado.css"></head><body><p style="padding:2rem" role="status">Memuat…</p>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="js/config.js"></script><script src="js/app.js"></script><script src="js/shell.js"></script><script src="js/tugas.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script><script src="js/grafik.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const tgl=t=>new Date(t+'T00:00:00').toLocaleDateString('id-ID',{day:'numeric',month:'long',year:'numeric'});
+const stOf=r=>Array.isArray(r.status_gizi)?r.status_gizi[0]:r.status_gizi;
+const OK=['Normal','Berat Normal','Tinggi Normal'],BAHAYA=['Gizi Buruk','Sangat Pendek','Obesitas'];
+function bd(l){if(!l||l==='-')return '<span class="badge">-</span>';
+  const k=OK.includes(l)?['badge-ok','✓']:BAHAYA.includes(l)?['badge-bahaya','▲']:l==='Tidak dihitung'?['','–']:['badge-waspada','!'];
+  return `<span class="badge ${k[0]}"><span aria-hidden="true">${k[1]}</span>${esc(l)}</span>`;}
+const imunList=s=>s&&s!=='Belum ada'?s.split(',').map(x=>x.trim()).filter(Boolean):[];
+const ASI={Ya:'Ya',Tidak:'Tidak',Proses:'Masih proses'};
+const PRINT={gizi:'sec-gizi',grafik:'sec-grafik',imun:'sec-imun',kembang:'sec-kembang'};
+function cetak(){const sembunyi=[];
+  for(const [k,id] of Object.entries(PRINT)){const c=$('chk-'+k);if(c&&!c.checked){const el=$(id);if(el){el.classList.add('noprint');sembunyi.push(el);}}}
+  window.addEventListener('afterprint',()=>sembunyi.forEach(e=>e.classList.remove('noprint')),{once:true});window.print();}
+mulaiHalaman('audit','Pusat Audit & Laporan',async(box,p)=>{
+  const admin=p.role==='admin';let charts=[],daftar=[];
+  box.innerHTML=`<div class="kop-cetak"><div class="merek">MIK<i>AdO</i></div><p>Manajemen Informasi Kesehatan Anak dan Orangtua</p><p>Instagram @hmpsmikes · @d4_rekam_medis</p><h2>Laporan Audit Pertumbuhan &amp; Perkembangan Anak (KMS &amp; Stunting)</h2><p id="kop-anak"></p></div>
+  <div id="pesan" class="pesan" role="alert" hidden></div>
+  <section class="panel noprint"><div class="judul-panel"><h2>${admin?'Cari data':'Pilih anak'}</h2></div>
+   <form id="f-cari">${admin?'<label for="q">NIK (16 digit) atau No. KMS (6 digit)</label><input id="q" inputmode="numeric" required>':'<label for="pilih">Anak</label><select id="pilih"></select>'}
+    <div class="grid2"><div><label for="d1">Dari tanggal</label><input id="d1" type="date"></div><div><label for="d2">Sampai tanggal</label><input id="d2" type="date"></div></div>
+    <small class="bantu">Rentang tanggal hanya menyaring data pengukuran. Kosongkan untuk menampilkan semuanya.</small>
+    <div class="aksi-form" style="justify-content:flex-start"><button class="btn btn-utama">Tampilkan laporan</button><button type="button" class="btn btn-sekunder" id="btn-reset">Reset</button></div></form></section>
+  <div id="laporan" style="margin-top:1rem"><div class="panel kosong"><p>Masukkan data anak dan rentang tanggal (opsional) untuk menampilkan laporan audit.</p></div></div>`;
+  const pesan=(t,k)=>{const e=$('pesan');e.className='pesan '+k;e.textContent=t;e.hidden=false;};
+  const bersih=()=>{$('pesan').hidden=true;};
+  function reset(){charts.forEach(c=>c.destroy());charts=[];$('laporan').innerHTML='<div class="panel kosong"><p>Masukkan data anak dan rentang tanggal (opsional) untuk menampilkan laporan audit.</p></div>';}
+  async function tampilkan(anak,d1,d2){
+    let qm=sb.from('pengukuran').select('*,status_gizi(*)').eq('nik_anak',anak.nik_anak);
+    if(d1)qm=qm.gte('tanggal_pengukuran',d1);if(d2)qm=qm.lte('tanggal_pengukuran',d2);
+    const [m,r,k]=await Promise.all([qm.order('tanggal_pengukuran',{ascending:false}).order('id_pengukuran',{ascending:false}),
+      sb.from('riwayat_kesehatan').select('*').eq('nik_anak',anak.nik_anak).order('tanggal_catat',{ascending:false}).order('id_riwayat',{ascending:false}),
+      sb.from('pencapaian_perkembangan').select('kode_tugas').eq('nik_anak',anak.nik_anak)]);
+    if(m.error||r.error||k.error){pesan('Laporan tidak dapat dimuat. Periksa koneksi internet lalu coba lagi.','pesan-galat');return;}
+    charts.forEach(c=>c.destroy());charts=[];
+    const rows=m.data,last=rows[0],st=last&&stOf(last),capai=new Set(k.data.map(x=>x.kode_tugas));
+    $('kop-anak').textContent=`${anak.nama_lengkap} · No. KMS ${anak.no_register_kms} · lahir ${tgl(anak.tanggal_lahir)} · dicetak ${tgl(new Date().toISOString().slice(0,10))}${d1||d2?` · pengukuran ${d1?tgl(d1):'awal'} s.d. ${d2?tgl(d2):'terbaru'}`:''}`;
+    const kartu=(j,v)=>`<div class="panel stat"><span>${j}</span><div>${v}</div></div>`;
+    const tugasAda=TUGAS.map(g=>[g[0],g[3].filter(t=>capai.has(t[0]))]).filter(g=>g[1].length);
+    const nTugas=TUGAS.reduce((n,g)=>n+g[3].filter(t=>capai.has(t[0])).length,0);
+    $('laporan').innerHTML=`<section class="panel"><h2>${esc(anak.nama_lengkap)}</h2><p>NIK ${esc(anak.nik_anak)} · No. KMS ${esc(anak.no_register_kms)} · lahir ${tgl(anak.tanggal_lahir)} · orang tua ${esc(anak.nama_ortu)} · ${esc(anak.posyandu_terdaftar)}</p></section>
+     <div class="panel noprint" style="margin-top:1rem"><strong>Bagian yang dicetak:</strong>
+      <div style="display:flex;gap:1rem;flex-wrap:wrap;margin:.5rem 0">${[['gizi','Status gizi'],['grafik','Grafik KMS'],['imun','Imunisasi'],['kembang','Perkembangan']].map(([k,l])=>`<label style="display:flex;gap:.4rem;align-items:center;font-weight:400;margin:0"><input type="checkbox" id="chk-${k}" checked style="width:auto;min-height:0"> ${l}</label>`).join('')}</div>
+      <button class="btn btn-utama" id="btn-cetak">Cetak laporan terpilih</button></div>
+     <div class="statrow" style="margin-top:1rem">${kartu('Status BB/U terakhir',st?bd(st.bb_u):'<span class="badge">Belum dihitung</span>')}${kartu('Status TB/U terakhir',st?bd(st.tb_u):'<span class="badge">Belum dihitung</span>')}${kartu('Kategori terakhir',st?esc(st.kategori_status):'Data kosong')}${kartu('Jumlah pengukuran',`<b>${rows.length} kali</b>`)}</div>
+     <section class="panel" id="sec-gizi"><h2>1. Riwayat pengukuran dan status gizi</h2>${rows.length?`<div class="gulir"><table class="tabel"><thead><tr><th>Tanggal</th><th>Usia</th><th>BB (kg)</th><th>TB (cm)</th><th>BB/U</th><th>TB/U</th><th>BB/TB</th><th>IMT/U</th><th>Kategori / tren</th></tr></thead><tbody>${rows.map(x=>{const s=stOf(x);
+       return `<tr><td data-label="Tanggal">${tgl(x.tanggal_pengukuran)}</td><td data-label="Usia">${x.usia_bulan} bln</td><td data-label="BB">${x.berat_badan}</td><td data-label="TB">${x.tinggi_badan}</td>${s?`<td data-label="BB/U">${bd(s.bb_u)}</td><td data-label="TB/U">${bd(s.tb_u)}</td><td data-label="BB/TB">${bd(s.bb_tb)}</td><td data-label="IMT/U">${bd(s.imt_u)}</td><td data-label="Kategori / tren">${esc(s.kategori_status)}</td>`:'<td colspan="5" data-label="Status">Belum dihitung</td>'}</tr>`;}).join('')}</tbody></table></div>`:'<div class="kosong"><p>Tidak ada data pengukuran pada rentang tanggal ini.</p></div>'}
+      <p><small>Status mengikuti Permenkes 2/2020 (TB/U usia di atas 5 tahun: WHO 2007).</small></p></section>
+     <section class="panel" id="sec-grafik" style="margin-top:1rem"><h2>2. Grafik pertumbuhan (KMS digital)</h2><div id="g-isi"></div></section>
+     <section class="panel" id="sec-imun" style="margin-top:1rem"><h2>3. Riwayat kesehatan dan imunisasi</h2>${r.data.length?`<div class="gulir"><table class="tabel"><thead><tr><th>Tanggal catat</th><th>Imunisasi</th><th>Vitamin A</th><th>ASI eksklusif</th><th>Catatan penyakit / alergi</th></tr></thead><tbody>${r.data.map(d=>`<tr><td data-label="Tanggal catat">${tgl(d.tanggal_catat)}</td><td data-label="Imunisasi">${imunList(d.riwayat_imunisasi).map(x=>`<span class="badge badge-ok">${esc(x)}</span> `).join('')||'<span class="badge">Belum ada</span>'}</td><td data-label="Vitamin A">${esc(d.vitamin_a||'-')}</td><td data-label="ASI eksklusif">${esc(ASI[d.asi_eksklusif]||d.asi_eksklusif)}</td><td data-label="Catatan" style="white-space:pre-line">${esc(d.riwayat_penyakit_alergi&&d.riwayat_penyakit_alergi.trim()&&d.riwayat_penyakit_alergi.trim()!=='-'?d.riwayat_penyakit_alergi:'-')}</td></tr>`).join('')}</tbody></table></div>`:'<div class="kosong"><p>Belum ada riwayat kesehatan yang tercatat.</p></div>'}</section>
+     <section class="panel" id="sec-kembang" style="margin-top:1rem"><h2>4. Pencapaian perkembangan</h2><p>Tercapai: <strong>${nTugas} dari ${JUMLAH}</strong> tugas.</p>${tugasAda.length?tugasAda.map(g=>`<h3>${esc(g[0])}</h3><ul>${g[1].map(t=>`<li>${esc(t[1])}</li>`).join('')}</ul>`).join(''):'<p>Belum ada capaian perkembangan yang dicatat.</p>'}</section>`;
+    $('btn-cetak').onclick=cetak;
+    const urut=(a,b)=>a.usia_bulan-b.usia_bulan||a.id_pengukuran-b.id_pengukuran,kms=rows.filter(x=>x.usia_bulan<=60).sort(urut),imt=rows.filter(x=>x.usia_bulan>=61).sort(urut),gi=$('g-isi');
+    if(typeof Chart==='undefined'){gi.innerHTML='<div class="pesan pesan-galat">Pustaka grafik tidak dapat dimuat. Muat ulang halaman.</div>';return;}
+    if(!kms.length&&!imt.length){gi.innerHTML='<div class="kosong"><p>Tidak ada data pengukuran untuk digambar.</p></div>';return;}
+    try{const std=await (await fetch('data/gizi_standar_permenkes_2_2020.json')).json().then(j=>j.standar);
+      gi.innerHTML=(kms.length?'<h3>Berat dan tinggi menurut umur (0–60 bulan)</h3><div class="grafik"><canvas id="c-kms" role="img" aria-label="Grafik berat dan tinggi badan menurut umur. Datanya juga ada pada tabel."></canvas></div>':'')+(imt.length?'<h3>IMT menurut umur (5–12 tahun)</h3><div class="grafik"><canvas id="c-imt" role="img" aria-label="Grafik IMT menurut umur. Datanya juga ada pada tabel."></canvas></div>':'');
+      if(kms.length)charts.push(new Chart($('c-kms'),konfigKms(std,anak.jenis_kelamin,kms)));
+      if(imt.length)charts.push(new Chart($('c-imt'),konfigImt(std,anak.jenis_kelamin,imt)));
+    }catch(e){gi.innerHTML='<div class="pesan pesan-galat">Tabel standar untuk grafik tidak dapat dimuat. Muat ulang halaman.</div>';}}
+  $('f-cari').onsubmit=async e=>{e.preventDefault();bersih();const d1=$('d1').value,d2=$('d2').value;
+    if(d1&&d2&&d1>d2){pesan('Tanggal awal tidak boleh setelah tanggal akhir.','pesan-galat');return;}
+    let anak;
+    if(admin){const q=$('q').value.trim();if(!/^(\d{6}|\d{16})$/.test(q)){pesan('Masukkan NIK 16 digit atau No. KMS 6 digit.','pesan-galat');return;}
+      const {data,error}=await sb.from('anak').select('*').or(`nik_anak.eq.${q},no_register_kms.eq.${q}`);
+      if(error){pesan(galatId(error),'pesan-galat');return;}
+      if(!data.length){reset();pesan('Data anak dengan NIK atau No. KMS tersebut tidak ditemukan.','pesan-galat');return;}anak=data[0];}
+    else anak=daftar.find(d=>d.nik_anak===$('pilih').value);
+    if(anak)await tampilkan(anak,d1,d2);};
+  $('btn-reset').onclick=()=>{bersih();$('f-cari').reset();reset();$('kop-anak').textContent='';};
+  if(!admin){const {data,error}=await sb.from('anak').select('*').order('nama_lengkap');
+    if(error){pesan(galatId(error),'pesan-galat');return;}
+    if(!data.length){$('f-cari').hidden=true;$('laporan').innerHTML='<div class="panel kosong"><p>Belum ada data anak.</p></div>';return;}
+    daftar=data;$('pilih').innerHTML=data.map(d=>`<option value="${esc(d.nik_anak)}">${esc(d.nama_lengkap)}</option>`).join('');}
+  const c=new URLSearchParams(location.search).get('cari')||new URLSearchParams(location.search).get('nik');
+  if(admin&&c&&/^(\d{6}|\d{16})$/.test(c)){$('q').value=c;$('f-cari').requestSubmit();}
+});
+</script></body></html>

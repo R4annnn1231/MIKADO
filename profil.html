@@ -1,0 +1,68 @@
+<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Profil | MIKAdO</title><link rel="stylesheet" href="css/mikado.css"></head><body><p style="padding:2rem" role="status">Memuat…</p>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="js/config.js"></script><script src="js/app.js"></script><script src="js/shell.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+function validasiProfil({lama,unameLama,unameBaru,passBaru}){
+  const u=(unameBaru||'').trim(),ubahU=u!==unameLama,ubahP=!!passBaru;
+  if(!lama)return {galat:'Masukkan password lama.'};
+  if(!u)return {galat:'Username tidak boleh kosong.'};
+  if(u.length>50)return {galat:'Username maksimal 50 karakter.'};
+  if(ubahP&&passBaru.length<8)return {galat:'Password baru minimal 8 karakter.'};
+  if(ubahP&&passBaru===lama)return {galat:'Password baru harus berbeda dari password lama.'};
+  if(!ubahU&&!ubahP)return {galat:'Tidak ada perubahan untuk disimpan.'};
+  return {ubahU,ubahP,username:u};}
+function validasiPesan(t){const s=(t||'').trim();if(!s)return {galat:'Tulis pesan terlebih dahulu.'};if(s.length>2000)return {galat:'Pesan maksimal 2000 karakter.'};return {pesan:s};}
+const PERAN={admin:'Admin',ortu:'Orang tua'};
+mulaiHalaman('profil','Profil',async(box,p)=>{
+  const email=p.session.user.email,uid=p.session.user.id,F=(window.MIKADO_CONFIG&&MIKADO_CONFIG.fitur)||{};
+  const bantuan=`<p>Hubungi tim MIKAdO lewat Instagram: <a href="https://instagram.com/hmpsmikes" target="_blank" rel="noopener">@hmpsmikes</a> atau <a href="https://instagram.com/d4_rekam_medis" target="_blank" rel="noopener">@d4_rekam_medis</a>.</p>`;
+  const sk=(t)=>`<details style="border:1px solid var(--garis);border-radius:var(--r-panel);background:#fff;margin-bottom:.75rem;padding:.25rem 1rem"><summary style="min-height:48px;display:flex;align-items:center;cursor:pointer;font-weight:600">${t}</summary><div style="padding:.5rem 0 1rem">`;
+  box.innerHTML=`<p style="font-size:1.1rem"><strong>@${esc(p.username)}</strong> · ${PERAN[p.role]||esc(p.role)}</p><div id="pesan" class="pesan" role="alert" hidden></div>
+  ${sk('Informasi akun').replace('<details','<details open')}<dl style="margin:0"><dt><small>Username</small></dt><dd id="i-user" style="margin:0 0 .6rem">${esc(p.username)}</dd><dt><small>Email login</small></dt><dd style="margin:0 0 .6rem">${esc(email)}</dd><dt><small>Peran</small></dt><dd style="margin:0">${PERAN[p.role]||esc(p.role)}</dd></dl></div></details>
+  ${sk('Pengaturan &amp; keamanan akun')}<form id="f-akun" autocomplete="off">
+   <label for="a-user">Username baru</label><input id="a-user" maxlength="50" value="${esc(p.username)}" required>
+   <label for="a-lama">Password lama (wajib)</label><input id="a-lama" type="password" autocomplete="current-password" required>
+   <label for="a-baru">Password baru (opsional)</label><input id="a-baru" type="password" autocomplete="new-password" minlength="8"><small class="bantu">Kosongkan jika tidak ingin mengubah password. Minimal 8 karakter.</small>
+   <label style="display:flex;gap:.5rem;align-items:center;font-weight:400"><input type="checkbox" id="a-lihat" style="width:auto;min-height:0"> Tampilkan password</label>
+   <button class="btn btn-utama btn-penuh">Simpan perubahan</button><div id="a-galat" class="pesan pesan-galat" role="alert" hidden></div></form></div></details>
+  ${sk('Bantuan &amp; Asisten AI')}${bantuan}
+   ${F.ai?`<h2 style="font-size:1.05rem;margin-top:1rem">Chat Asisten AI MIKAdO</h2>
+    <div id="chat" aria-live="polite" style="border:1px solid var(--garis);border-radius:var(--r-kontrol);height:300px;overflow:auto;padding:.75rem;background:var(--kertas)"></div>
+    <form id="f-chat" class="bar-cari" style="margin-top:.5rem"><input id="c-isi" placeholder="Ketik pertanyaan, misalnya: anak susah makan" aria-label="Pertanyaan untuk Asisten AI" autocomplete="off" required><button class="btn btn-utama">Kirim</button></form>
+    <p><small>Jawaban Asisten AI bersifat informasi umum dan bukan pengganti pemeriksaan tenaga kesehatan.</small></p>`
+   :'<div class="pesan pesan-info">Asisten AI belum diaktifkan.</div>'}
+   <p style="margin-top:1rem"><button class="btn btn-sekunder" id="btn-email">Kirim pesan ke tim support</button></p>
+   </div></details>
+  <dialog id="d-email"><form id="f-email"><h2>Kirim pesan ke tim support</h2><label for="e-pesan">Pesan atau kendala teknis</label><textarea id="e-pesan" rows="5" required placeholder="Jelaskan kendala atau pertanyaan Anda"></textarea>
+   <div id="e-galat" class="pesan pesan-galat" role="alert" hidden></div><div class="aksi-form"><button type="button" class="btn btn-sekunder" id="e-batal">Batal</button><button class="btn btn-utama">Kirim pesan</button></div></form></dialog>`;
+  const pesan=(t,k)=>{const e=$('pesan');e.className='pesan '+k;e.textContent=t;e.hidden=false;};
+  $('a-lihat').onchange=e=>{$('a-lama').type=$('a-baru').type=e.target.checked?'text':'password';};
+  $('f-akun').onsubmit=async e=>{e.preventDefault();const g=$('a-galat'),b=e.submitter;g.hidden=true;
+    const v=validasiProfil({lama:$('a-lama').value,unameLama:p.username,unameBaru:$('a-user').value,passBaru:$('a-baru').value});
+    if(v.galat){g.textContent=v.galat;g.hidden=false;return;}
+    b.disabled=true;
+    const {error:e0}=await sb.auth.signInWithPassword({email,password:$('a-lama').value});
+    if(e0){b.disabled=false;g.textContent=/rate limit/i.test(e0.message||'')?galatId(e0):'Password lama salah. Profil tidak bisa diubah.';g.hidden=false;return;}
+    const ok=[];
+    if(v.ubahU){const {data,error}=await sb.from('profiles').update({username:v.username}).eq('id',uid).select();
+      if(error||!data.length){b.disabled=false;g.textContent=error&&error.code==='23505'?'Username sudah dipakai pengguna lain.':'Username tidak tersimpan. Coba lagi.';g.hidden=false;return;}ok.push('username');}
+    if(v.ubahP){const {error}=await sb.auth.updateUser({password:$('a-baru').value});
+      if(error){b.disabled=false;g.textContent=(ok.length?'Username berhasil diubah, tetapi password gagal diubah: ':'Password gagal diubah: ')+galatId(error);g.hidden=false;return;}ok.push('password');}
+    b.disabled=false;toast('Profil berhasil diperbarui ('+ok.join(' dan ')+').');setTimeout(()=>location.reload(),1200);};
+  if(F.ai){const cb=$('chat');
+    const gelembung=(teks,sendiri)=>{const d=document.createElement('div');d.style.cssText='margin:.4rem 0;padding:.5rem .7rem;border-radius:8px;max-width:85%;white-space:pre-wrap;'+(sendiri?'background:var(--hijau-tint);margin-left:auto':'background:#fff;border:1px solid var(--garis)');
+      const b=document.createElement('strong');b.textContent=sendiri?'Anda':'Asisten AI';d.append(b,document.createElement('br'),document.createTextNode(teks));cb.append(d);cb.scrollTop=cb.scrollHeight;return d;};
+    gelembung('Halo Ayah/Bunda! Saya Asisten AI MIKAdO. Silakan tanyakan seputar tumbuh kembang anak atau cara memakai aplikasi.',false);
+    $('f-chat').onsubmit=async e=>{e.preventDefault();const q=$('c-isi').value.trim(),b=e.submitter;if(!q)return;$('c-isi').value='';gelembung(q,true);b.disabled=true;const w=gelembung('Sedang mengetik…',false);
+      const {data,error}=await sb.functions.invoke('ai-chat',{body:{message:q}});w.remove();b.disabled=false;
+      gelembung(error||!data||!data.reply?'Maaf, pesan belum dapat diproses. Periksa koneksi internet lalu coba lagi.':data.reply,false);};}
+  const d=$('d-email');$('btn-email').onclick=()=>{$('f-email').reset();$('e-galat').hidden=true;d.showModal();};$('e-batal').onclick=()=>d.close();
+  $('f-email').onsubmit=async e=>{e.preventDefault();const b=e.submitter,g=$('e-galat'),t=validasiPesan($('e-pesan').value);g.hidden=true;
+    if(t.galat){g.textContent=t.galat;g.hidden=false;return;}b.disabled=true;
+    const {error}=await sb.from('pesan_dukungan').insert({pesan:t.pesan});b.disabled=false;
+    if(error){g.textContent=error.code==='42501'?'Batas pengiriman tercapai (10 pesan per jam). Coba lagi nanti.':'Pesan gagal terkirim. Coba lagi, atau hubungi kami lewat Instagram.';g.hidden=false;return;}
+    d.close();toast('Pesan berhasil dikirim ke tim support.');};
+});
+</script></body></html>

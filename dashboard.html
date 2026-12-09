@@ -1,0 +1,32 @@
+<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dashboard | MIKAdO</title><link rel="stylesheet" href="css/mikado.css"></head><body><p style="padding:2rem" role="status">Memuat…</p>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="js/config.js"></script><script src="js/app.js"></script><script src="js/shell.js"></script>
+<script>
+const tgl=t=>new Date(t+'T00:00:00').toLocaleDateString('id-ID',{day:'numeric',month:'long',year:'numeric'});
+function lencana(s){ // status BB/U terakhir; ikon + teks, tidak hanya warna
+  if(!s||!s.bb_u)return '<span class="badge">Belum ada pengukuran</span>';
+  const k=s.bb_u==='Berat Normal'?['badge-ok','✓']:s.bb_u==='Gizi Buruk'?['badge-bahaya','▲']:['badge-waspada','!'];
+  return `<span class="badge ${k[0]}"><span aria-hidden="true">${k[1]}</span>${esc(s.bb_u)}</span>`;}
+mulaiHalaman('dashboard','Dashboard',async(box,p)=>{
+  box.innerHTML='<p role="status">Memuat data…</p>';
+  const [a,m]=await Promise.all([
+    sb.from('anak').select('nik_anak,nama_lengkap,tanggal_lahir,nama_ortu,posyandu_terdaftar,no_register_kms').order('nama_lengkap'),
+    sb.from('pengukuran').select('nik_anak,status_gizi(bb_u,tb_u)').order('tanggal_pengukuran',{ascending:false}).order('id_pengukuran',{ascending:false})]);
+  if(a.error||m.error){box.innerHTML='<div class="pesan pesan-galat" role="alert">Data tidak dapat dimuat. Periksa koneksi internet, lalu <button class="btn btn-sekunder" onclick="location.reload()">muat ulang</button>.</div>';return;}
+  const akhir={};for(const x of m.data){if(!(x.nik_anak in akhir))akhir[x.nik_anak]=Array.isArray(x.status_gizi)?x.status_gizi[0]:x.status_gizi;}
+  const ada=(s,...kt)=>!!(s&&kt.some(k=>s.includes(k)));
+  const admin=p.role==='admin',n=a.data.length;
+  const stunting=a.data.filter(x=>ada(akhir[x.nik_anak]?.tb_u,'Stunting','Sangat Pendek')).length;
+  const kurang=a.data.filter(x=>ada(akhir[x.nik_anak]?.bb_u,'Gizi Kurang','Gizi Buruk')).length;
+  const stat=(v,l)=>`<div class="panel stat"><b>${v}</b><span>${l}</span></div>`;
+  const baris=a.data.map(x=>`<tr><td data-label="NIK Anak">${esc(x.nik_anak)}</td><td data-label="Nama"><strong>${esc(x.nama_lengkap)}</strong></td>
+    <td data-label="Tanggal lahir">${tgl(x.tanggal_lahir)}</td><td data-label="Orang tua">${esc(x.nama_ortu)}</td><td data-label="Posyandu/Puskesmas">${esc(x.posyandu_terdaftar)}</td>
+    <td data-label="No. KMS">${esc(x.no_register_kms)}</td><td data-label="Status BB/U terakhir">${lencana(akhir[x.nik_anak])}</td></tr>`).join('');
+  box.innerHTML=`<p>Halo, <strong>${esc(p.username)}</strong> (${admin?'Admin':'Orang Tua'}).</p>
+  <div class="statrow">${stat(n,'Total anak')}${admin?stat(stunting,'Anak Stunting/Sangat Pendek (pengukuran terakhir)')+stat(kurang,'Anak Gizi Kurang/Buruk menurut BB/U (pengukuran terakhir)'):''}</div>
+  <section class="panel"><div class="judul-panel"><h2>Daftar anak</h2>${admin?'<a class="btn btn-utama" href="identitas.html?tambah=1">Tambah anak</a>':''}</div>
+  ${n?`<div class="gulir"><table class="tabel"><thead><tr><th>NIK Anak</th><th>Nama</th><th>Tanggal lahir</th><th>Orang tua</th><th>Posyandu/Puskesmas</th><th>No. KMS</th><th>Status BB/U terakhir</th></tr></thead><tbody>${baris}</tbody></table></div>`
+  :`<div class="kosong"><p>${admin?'Belum ada data anak. Klik "Tambah anak" untuk mendaftarkan anak pertama.':'Data anak Anda belum tersedia.'}</p></div>`}</section>`;
+});
+</script></body></html>

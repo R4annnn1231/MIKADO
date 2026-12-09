@@ -1,0 +1,144 @@
+<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pengukuran | MIKAdO</title><link rel="stylesheet" href="css/mikado.css"></head><body><p style="padding:2rem" role="status">Memuat…</p>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="js/config.js"></script><script src="js/app.js"></script><script src="js/shell.js"></script><script src="js/gizi.js"></script><script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script><script src="js/grafik.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const tgl=t=>new Date(t+'T00:00:00').toLocaleDateString('id-ID',{day:'numeric',month:'short',year:'numeric'});
+const num=v=>v==null?'-':Number(v).toLocaleString('id-ID');
+const jk=v=>v==='L'?'Laki-laki':'Perempuan';
+const stOf=r=>Array.isArray(r.status_gizi)?r.status_gizi[0]:r.status_gizi;
+const OK=['Normal','Berat Normal','Tinggi Normal'],BAHAYA=['Gizi Buruk','Sangat Pendek','Obesitas'];
+function lb(label,nama){ if(!label||label==='-')return '';
+  const k=OK.includes(label)?['badge-ok','✓']:BAHAYA.includes(label)?['badge-bahaya','▲']:label==='Tidak dihitung'?['','–']:['badge-waspada','!'];
+  return `<div><small>${nama}</small> <span class="badge ${k[0]}"><span aria-hidden="true">${k[1]}</span>${esc(label)}</span></div>`;}
+function trenLb(s){const k=s.tren&&s.tren.startsWith('N')?['badge-ok','✓']:s.tren&&s.tren.startsWith('T')?['badge-waspada','!']:['',''];
+  return `<div><small>Tren</small> <span class="badge ${k[0]}">${k[1]?`<span aria-hidden="true">${k[1]}</span>`:''}${esc(s.tren||'-')}</span>${s.tren_alasan?`<br><small>${esc(s.tren_alasan)}</small>`:''}</div>`;}
+let G=null,STD=null,charts=[],grafikTampil=false;
+async function muatGizi(){if(G)return G;const r=await fetch('data/gizi_standar_permenkes_2_2020.json');if(!r.ok)throw new Error('data gizi gagal dimuat');STD=await r.json();G=Gizi.create(STD);return G;}
+function hitungSemua(a,rows){const out=[];let prev=null;
+  for(const r of rows){
+    const h=G.hitung({tglLahir:a.tanggal_lahir,tglUkur:r.tanggal_pengukuran,jk:a.jenis_kelamin,bb:+r.berat_badan,tb:+r.tinggi_badan,posisi:r.posisi_ukur});
+    const ix=h.indeks||{},lab=(x,na)=>x?(x.label||'Tidak dihitung'):na;
+    const bb_u=lab(ix.bbu,'-'),tb_u=lab(ix.tbu,'-'),bb_tb=lab(ix.bbtb,'-'),imt_u=lab(ix.imtu,'-');
+    const cur={usia:h.usia,bb:+r.berat_badan,bandBBU:ix.bbu&&ix.bbu.bandIdx},t=G.tren(prev,cur,a.jenis_kelamin);prev=cur;
+    const tren=t.kode==='N'?'N (Naik)':t.kode==='T'?'T (Tidak Naik)':'Data Awal';
+    out.push({id_pengukuran:r.id_pengukuran,bb_u,tb_u,bb_tb,imt_u,tren,tren_alasan:t.alasan,kategori_status:`${bb_u} | ${tb_u} | Tren: ${tren}`,
+      versi_standar:h.usia>60?'Permenkes 2/2020; TB/U: WHO 2007':'Permenkes 2/2020',acuan_tinggi_cm:ix.bbtb&&ix.bbtb.acuan!=null?ix.bbtb.acuan:null});}
+  return out;}
+async function hitungUlang(nik){
+  const a=await sb.from('anak').select('tanggal_lahir,jenis_kelamin').eq('nik_anak',nik).single();
+  const m=await sb.from('pengukuran').select('*').eq('nik_anak',nik).order('tanggal_pengukuran').order('id_pengukuran');
+  if(a.error||m.error)throw(a.error||m.error);
+  const st=hitungSemua(a.data,m.data);if(!st.length)return;
+  const {error}=await sb.from('status_gizi').upsert(st,{onConflict:'id_pengukuran'});if(error)throw error;}
+function galatDb(e){if(e.code==='42501')return 'Anda tidak memiliki izin untuk tindakan ini.';if(e.code==='23514')return 'Nilai tidak memenuhi aturan data. Periksa kembali isian.';return galatId(e);}
+mulaiHalaman('pengukuran','Data Pengukuran & KMS',async(box,p)=>{
+  const admin=p.role==='admin';let anak=null,rows=[],edit=null,hapus=null,posisiManual=false;
+  box.innerHTML=`<div id="pesan" class="pesan" role="alert" hidden></div>
+  <section class="panel"><div class="judul-panel"><h2>${admin?'Cari data':'Pilih anak'}</h2></div><form id="f-cari" class="bar-cari">${admin
+   ?'<input id="q" inputmode="numeric" placeholder="NIK (16 digit) atau No. KMS (6 digit)" aria-label="NIK atau No. KMS" required><button class="btn btn-utama">Tampilkan data</button><button type="button" class="btn btn-sekunder" id="btn-reset">Reset</button>'
+   :'<select id="pilih" aria-label="Pilih anak"></select>'}</form></section>
+  <section class="panel" id="panel-grafik" style="margin-top:1rem" hidden><h2 id="g-judul"></h2><div id="g-isi"></div></section>
+  <section class="panel" style="margin-top:1rem"><div id="hasil"></div></section>
+  <dialog id="d-ukur"><form id="f-ukur"><h2 id="d-judul">Tambah pengukuran</h2>
+   <label for="u-tgl">Tanggal pengukuran</label><input id="u-tgl" type="date" required><small class="bantu" id="u-info"></small>
+   <div class="grid2"><div><label for="u-bb">Berat badan (kg)</label><input id="u-bb" type="number" step="0.01" min="0.5" max="100" inputmode="decimal" required></div>
+   <div><label for="u-tb">Tinggi/panjang badan (cm)</label><input id="u-tb" type="number" step="0.1" min="30" max="200" inputmode="decimal" required></div></div>
+   <label for="u-pos">Posisi pengukuran</label><select id="u-pos"><option value="telentang">Telentang (panjang badan)</option><option value="berdiri">Berdiri (tinggi badan)</option></select>
+   <small class="bantu">Di bawah 24 bulan diukur telentang, 24 bulan ke atas berdiri. Jika berbeda, nilai dikoreksi 0,7 cm sesuai Permenkes.</small>
+   <div class="grid2"><div><label for="u-lk">Lingkar kepala (cm)</label><input id="u-lk" type="number" step="0.1" min="10" max="70" inputmode="decimal"></div>
+   <div><label for="u-lila">LILA (cm)</label><input id="u-lila" type="number" step="0.1" min="3" max="40" inputmode="decimal"></div></div>
+   <div id="u-galat" class="pesan pesan-galat" role="alert" hidden></div>
+   <div class="aksi-form"><button type="button" class="btn btn-sekunder" data-tutup>Batal</button><button class="btn btn-utama">Simpan pengukuran</button></div></form></dialog>
+  <dialog id="d-hapus"><h2>Hapus pengukuran?</h2><p id="h-teks"></p><div class="aksi-form"><button class="btn btn-sekunder" data-tutup>Batal</button><button class="btn btn-bahaya" id="h-ok">Hapus</button></div></dialog>`;
+  const pesan=(t,k)=>{const e=$('pesan');e.className='pesan '+k;e.textContent=t;e.hidden=false;};
+  const bersih=()=>{$('pesan').hidden=true;};
+  try{await muatGizi();}catch(e){pesan('Tabel standar gizi tidak dapat dimuat. Muat ulang halaman.','pesan-galat');return;}
+  document.querySelectorAll('[data-tutup]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
+  async function muatBaris(ulang){
+    const {data,error}=await sb.from('pengukuran').select('*,status_gizi(*)').eq('nik_anak',anak.nik_anak).order('tanggal_pengukuran',{ascending:false}).order('id_pengukuran',{ascending:false});
+    if(error){pesan(galatDb(error),'pesan-galat');return;}
+    if(admin&&!ulang&&data.some(r=>!stOf(r))){try{await hitungUlang(anak.nik_anak);return muatBaris(true);}catch(e){pesan('Status gizi belum terhitung untuk sebagian data. Muat ulang halaman.','pesan-galat');}}
+    rows=data;tampil();}
+  function usiaSkrg(){return G&&Gizi.usiaBulan(anak.tanggal_lahir,new Date().toISOString().slice(0,10));}
+  function tampil(){
+    const h=$('hasil');if(!anak){h.innerHTML='<div class="kosong"><p>Masukkan NIK atau No. KMS di atas untuk menampilkan data pengukuran.</p></div>';renderGrafik();return;}
+    const u=usiaSkrg();
+    let s=`<div class="judul-panel"><p><strong>${esc(anak.nama_lengkap)}</strong> · ${jk(anak.jenis_kelamin)} · lahir ${tgl(anak.tanggal_lahir)} · usia ${u} bulan · No. KMS ${esc(anak.no_register_kms)}</p><div class="aksi-form" style="margin:0"><button class="btn btn-sekunder" id="btn-grafik" aria-expanded="${grafikTampil}" aria-controls="panel-grafik">${grafikTampil?'Sembunyikan grafik':'Lihat grafik'}</button>${admin?'<button class="btn btn-utama" id="btn-tambah">Tambah pengukuran</button>':''}</div></div>`;
+    if(!rows.length)s+=`<div class="kosong"><p>Belum ada pengukuran.${admin?' Klik "Tambah pengukuran" untuk mencatat yang pertama.':''}</p></div>`;
+    else s+=`<div class="gulir"><table class="tabel"><thead><tr><th>Tanggal</th><th>Usia</th><th>BB (kg)</th><th>TB (cm)</th><th>LK / LILA (cm)</th><th>Status gizi &amp; tren</th>${admin?'<th>Aksi</th>':''}</tr></thead><tbody>${rows.map(r=>{const t=stOf(r);return `<tr>
+      <td data-label="Tanggal">${tgl(r.tanggal_pengukuran)}</td><td data-label="Usia">${r.usia_bulan} bln</td><td data-label="BB (kg)">${num(r.berat_badan)}</td>
+      <td data-label="TB (cm)">${num(r.tinggi_badan)}${r.tinggi_terkoreksi!=r.tinggi_badan?`<br><small>terkoreksi ${num(r.tinggi_terkoreksi)}</small>`:''}</td><td data-label="LK / LILA">${num(r.lingkar_kepala)} / ${num(r.lila)}</td>
+      <td data-label="Status">${t?lb(t.bb_u,'BB/U')+lb(t.tb_u,'TB/U')+lb(t.bb_tb,'BB/TB')+lb(t.imt_u,'IMT/U')+trenLb(t):'<span class="badge">Menghitung…</span>'}</td>
+      ${admin?`<td data-label="Aksi"><button class="btn btn-sekunder" data-edit="${r.id_pengukuran}">Ubah</button> <button class="btn btn-sekunder" data-hapus="${r.id_pengukuran}">Hapus</button></td>`:''}</tr>`;}).join('')}</tbody></table></div>
+      <p><small>Status dihitung otomatis dari standar Permenkes 2/2020 (TB/U usia di atas 5 tahun: WHO 2007).</small></p>`;
+    h.innerHTML=s;renderGrafik();}
+  function infoUsia(){const t=$('u-tgl').value,i=$('u-info');if(!t){i.textContent='';return;}
+    const u=Gizi.usiaBulan(anak.tanggal_lahir,t);
+    if(u<0){i.textContent='Tanggal pengukuran sebelum tanggal lahir.';return;}
+    if(u>155){i.textContent='Usia di luar cakupan MIKAdO (0 bulan sampai 12 tahun 11 bulan).';return;}
+    i.textContent=`Usia saat diukur: ${u} bulan (${Math.floor(u/12)} tahun ${u%12} bulan).`;
+    if(!posisiManual)$('u-pos').value=u<24?'telentang':'berdiri';}
+  function bukaDialog(r){edit=r||null;posisiManual=!!r;$('f-ukur').reset();$('u-galat').hidden=true;
+    $('d-judul').textContent=r?'Ubah pengukuran':'Tambah pengukuran';$('u-tgl').max=new Date().toISOString().slice(0,10);$('u-tgl').min=anak.tanggal_lahir;
+    if(r){$('u-tgl').value=r.tanggal_pengukuran;$('u-bb').value=r.berat_badan;$('u-tb').value=r.tinggi_badan;$('u-pos').value=r.posisi_ukur;$('u-lk').value=r.lingkar_kepala??'';$('u-lila').value=r.lila??'';}
+    infoUsia();$('d-ukur').showModal();}
+  $('u-tgl').onchange=infoUsia;$('u-pos').onchange=()=>{posisiManual=true;};
+  $('f-ukur').onsubmit=async e=>{e.preventDefault();const b=e.submitter,g=$('u-galat');g.hidden=true;
+    const t=$('u-tgl').value,usia=Gizi.usiaBulan(anak.tanggal_lahir,t);
+    if(usia<0||usia>155){g.textContent='Tanggal pengukuran tidak valid untuk anak ini (usia harus 0 bulan sampai 12 tahun 11 bulan).';g.hidden=false;return;}
+    const tb=Number($('u-tb').value),pos=$('u-pos').value;b.disabled=true;
+    const v=id=>$(id).value===''?null:Number($(id).value);
+    const isi={nik_anak:anak.nik_anak,tanggal_pengukuran:t,usia_bulan:usia,berat_badan:Number($('u-bb').value),tinggi_badan:tb,posisi_ukur:pos,tinggi_terkoreksi:Gizi.tinggiAcuan(tb,usia,pos),lingkar_kepala:v('u-lk'),lila:v('u-lila')};
+    const q=edit?sb.from('pengukuran').update(isi).eq('id_pengukuran',edit.id_pengukuran).select():sb.from('pengukuran').insert(isi).select();
+    const {data,error}=await q;
+    if(error||!data.length){b.disabled=false;g.textContent=error?galatDb(error):'Perubahan tidak tersimpan. Anda tidak memiliki izin atau data tidak ditemukan.';g.hidden=false;return;}
+    let ok=true;try{await hitungUlang(anak.nik_anak);}catch(x){ok=false;}
+    b.disabled=false;$('d-ukur').close();await muatBaris(true);
+    pesan(ok?'Pengukuran disimpan. Status gizi dihitung otomatis.':'Pengukuran disimpan, tetapi status gizi belum terhitung. Muat ulang halaman untuk menghitung ulang.',ok?'pesan-info':'pesan-waspada');};
+  $('hasil').onclick=e=>{bersih();
+    if(e.target.closest('#btn-grafik')){grafikTampil=!grafikTampil;return tampil();}
+    if(e.target.closest('#btn-tambah'))return bukaDialog(null);
+    const be=e.target.closest('[data-edit]');if(be)return bukaDialog(rows.find(r=>r.id_pengukuran==be.dataset.edit));
+    const bh=e.target.closest('[data-hapus]');if(bh){hapus=rows.find(r=>r.id_pengukuran==bh.dataset.hapus);
+      $('h-teks').textContent=`Pengukuran ${anak.nama_lengkap} tanggal ${tgl(hapus.tanggal_pengukuran)} akan dihapus permanen beserta status gizinya.`;$('d-hapus').showModal();}};
+  $('h-ok').onclick=async()=>{const b=$('h-ok');b.disabled=true;
+    const {data,error}=await sb.from('pengukuran').delete().eq('id_pengukuran',hapus.id_pengukuran).select();
+    b.disabled=false;$('d-hapus').close();
+    if(error||!data.length){pesan(error?galatDb(error):'Data tidak terhapus. Anda tidak memiliki izin.','pesan-galat');return;}
+    let ok=true;try{await hitungUlang(anak.nik_anak);}catch(x){ok=false;}
+    await muatBaris(true);pesan(ok?'Pengukuran dihapus. Tren pengukuran berikutnya dihitung ulang.':'Pengukuran dihapus, tetapi tren belum dihitung ulang. Muat ulang halaman.',ok?'pesan-info':'pesan-waspada');};
+  function renderGrafik(){
+    const pn=$('panel-grafik');charts.forEach(c=>c.destroy());charts=[];
+    if(!anak||!grafikTampil){pn.hidden=true;return;}
+    pn.hidden=false;$('g-judul').textContent=`Grafik Pertumbuhan Anak (KMS Digital) - ${anak.nama_lengkap}`;
+    const isi=$('g-isi'),urut=(a,b)=>a.usia_bulan-b.usia_bulan||a.id_pengukuran-b.id_pengukuran;
+    const kms=rows.filter(r=>r.usia_bulan<=60).sort(urut),imt=rows.filter(r=>r.usia_bulan>=61).sort(urut);
+    if(typeof Chart==='undefined'){isi.innerHTML='<div class="pesan pesan-galat" role="alert">Pustaka grafik tidak dapat dimuat. Periksa koneksi internet lalu muat ulang halaman.</div>';return;}
+    if(!kms.length&&!imt.length){isi.innerHTML='<div class="kosong"><p>Belum ada data pengukuran untuk digambar.</p></div>';return;}
+    const nm=jk(anak.jenis_kelamin).toLowerCase();
+    isi.innerHTML=(kms.length?`<h3>Berat dan tinggi menurut umur (0–60 bulan)</h3><div class="grafik"><canvas id="c-kms" role="img" aria-label="Grafik berat badan dan tinggi badan menurut umur untuk ${esc(anak.nama_lengkap)}. Datanya juga tersedia pada tabel di bawah."></canvas></div>
+      <p><small>Pita warna mengikuti standar BB/U Permenkes 2/2020 untuk anak ${nm}. Garis putus-putus adalah acuan tinggi (median dan −2 SD). Tinggi yang digambar adalah tinggi terkoreksi.</small></p>`:'')
+     +(imt.length?`<h3>IMT menurut umur (5–12 tahun)</h3><div class="grafik"><canvas id="c-imt" role="img" aria-label="Grafik IMT menurut umur untuk ${esc(anak.nama_lengkap)}. Datanya juga tersedia pada tabel di bawah."></canvas></div>
+      <p><small>Pita warna mengikuti standar IMT/U Permenkes 2/2020 untuk anak ${nm}.</small></p>`:'');
+    if(kms.length)charts.push(new Chart($('c-kms'),konfigKms(STD.standar,anak.jenis_kelamin,kms)));
+    if(imt.length)charts.push(new Chart($('c-imt'),konfigImt(STD.standar,anak.jenis_kelamin,imt)));}
+  async function pilihAnak(nik){const {data,error}=await sb.from('anak').select('*').or(`nik_anak.eq.${nik},no_register_kms.eq.${nik}`);
+    if(error){pesan(galatDb(error),'pesan-galat');return;}
+    if(!data.length){anak=null;tampil();pesan('Data tidak ditemukan. Periksa kembali NIK atau No. KMS.','pesan-galat');return;}
+    anak=data[0];await muatBaris(false);}
+  if(admin){
+    $('f-cari').onsubmit=e=>{e.preventDefault();bersih();const q=$('q').value.trim();
+      if(!/^(\d{6}|\d{16})$/.test(q)){pesan('Masukkan NIK 16 digit atau No. KMS 6 digit.','pesan-galat');return;}pilihAnak(q);};
+    $('btn-reset').onclick=()=>{bersih();$('q').value='';anak=null;rows=[];tampil();};
+    const c=new URLSearchParams(location.search).get('cari');if(c&&/^(\d{6}|\d{16})$/.test(c)){$('q').value=c;pilihAnak(c);}else tampil();
+  } else {
+    const {data,error}=await sb.from('anak').select('*').order('nama_lengkap');
+    if(error){pesan(galatDb(error),'pesan-galat');return;}
+    if(!data.length){$('f-cari').hidden=true;$('hasil').innerHTML='<div class="kosong"><p>Belum ada data anak.</p></div>';return;}
+    $('pilih').innerHTML=data.map(d=>`<option value="${esc(d.nik_anak)}">${esc(d.nama_lengkap)}</option>`).join('');
+    $('pilih').onchange=()=>{anak=data.find(d=>d.nik_anak===$('pilih').value);muatBaris(false);};
+    grafikTampil=true;anak=data[0];muatBaris(false);}
+});
+</script></body></html>

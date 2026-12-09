@@ -1,0 +1,56 @@
+<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Perkembangan | MIKAdO</title><link rel="stylesheet" href="css/mikado.css"></head><body><p style="padding:2rem" role="status">Memuat…</p>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="js/config.js"></script><script src="js/app.js"></script><script src="js/shell.js"></script><script src="js/tugas.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const usiaBulan=(l,u)=>{const a=new Date(l),b=new Date(u);return (b.getFullYear()-a.getFullYear())*12+b.getMonth()-a.getMonth()-(b.getDate()<a.getDate()?1:0);};
+const grupSaatIni=u=>TUGAS.findIndex(g=>u>=g[1]&&u<g[2]);
+function bedakan(tersimpan,dipilih){const s=new Set(tersimpan),d=new Set(dipilih);return {tambah:[...d].filter(k=>!s.has(k)),hapus:[...s].filter(k=>!d.has(k))};}
+const CATATAN=`<p><strong>Catatan:</strong> ceklis ini membantu orang tua dan petugas memantau stimulasi. Skrining perkembangan resmi (KPSP) dilakukan oleh tenaga kesehatan, dijadwalkan setiap 3 bulan untuk usia 0–12 bulan dan setiap 6 bulan untuk usia 12–72 bulan (Permenkes 25/2014).</p>`;
+const NOTIF_SEKOLAH=`<div class="pesan pesan-info"><strong>Anak usia di atas 6 tahun.</strong> Alat skrining perkembangan resmi Kemenkes (KPSP, ceklis perkembangan Buku KIA, M-CHAT-R, KMPE, dan GPPH) mencakup anak sampai usia 6 tahun. Untuk usia sekolah (7–17 tahun), kesehatan dan perkembangan anak dinilai melalui Cek Kesehatan Gratis (CKG) Sekolah di sekolah atau Puskesmas, termasuk skrining kesehatan jiwa lewat kuesioner mandiri. MIKAdO tidak menyediakan ceklis capaian untuk usia ini karena tidak ada ceklis resmi yang kami temukan untuk dijadikan acuan.<br><small>Sumber: Kepmenkes HK.01.07/MENKES/84/2026 dan HK.01.07/MENKES/770/2025.</small></div>`;
+mulaiHalaman('perkembangan','Modul Perkembangan Anak',async(box,p)=>{
+  const admin=p.role==='admin';let anak=null,tersimpan=[];
+  box.innerHTML=`<div id="pesan" class="pesan" role="alert" hidden></div>
+  <section class="panel"><div class="judul-panel"><h2>${admin?'Cari data anak':'Pilih anak'}</h2></div><form id="f-cari" class="bar-cari">${admin
+   ?'<input id="q" inputmode="numeric" placeholder="NIK (16 digit) atau No. KMS (6 digit)" aria-label="NIK atau No. KMS" required><button class="btn btn-utama">Tampilkan ceklis</button><button type="button" class="btn btn-sekunder" id="btn-reset">Reset</button>'
+   :'<select id="pilih" aria-label="Pilih anak"></select>'}</form></section>
+  <section class="panel" style="margin-top:1rem"><div id="hasil"></div></section>`;
+  const pesan=(t,k)=>{const e=$('pesan');e.className='pesan '+k;e.textContent=t;e.hidden=false;};
+  function tampil(){const h=$('hasil');
+    if(!anak){h.innerHTML='<div class="kosong"><p>Masukkan NIK atau No. KMS di atas untuk menampilkan ceklis perkembangan.</p></div>';return;}
+    const usia=usiaBulan(anak.tanggal_lahir,new Date().toISOString().slice(0,10)),gi=grupSaatIni(usia),set=new Set(tersimpan);
+    const buka=gi>=0?gi:0;
+    h.innerHTML=`<p><strong>${esc(anak.nama_lengkap)}</strong> · usia ${usia} bulan · No. KMS ${esc(anak.no_register_kms)}</p>
+     ${usia>=72?NOTIF_SEKOLAH:''}
+     <p>Tercapai: <strong>${tersimpan.filter(k=>TUGAS.some(g=>g[3].some(t=>t[0]===k))).length} dari ${JUMLAH}</strong> tugas.${admin?' Beri centang jika anak sudah bisa melakukannya, lalu simpan.':' Hanya petugas yang dapat mengubah ceklis.'}</p>
+     <form id="f-ceklis">${TUGAS.map((g,i)=>{const n=g[3].filter(t=>set.has(t[0])).length;
+      return `<details${i===buka?' open':''} style="border:1px solid var(--garis);border-radius:var(--r-kontrol);margin:.5rem 0;padding:.25rem .75rem"><summary style="min-height:44px;display:flex;align-items:center;gap:.5rem;cursor:pointer;font-weight:600">${esc(g[0])}${i===gi?' <span class="badge badge-ok">Usia anak saat ini</span>':''}<span style="margin-left:auto;font-weight:400">${n}/${g[3].length}</span></summary>
+      ${g[3].map(t=>`<label style="display:flex;gap:.75rem;align-items:center;font-weight:400;margin:.2rem 0;min-height:44px"><input type="checkbox" name="tugas" value="${t[0]}" style="width:auto;min-height:0;transform:scale(1.3)"${set.has(t[0])?' checked':''}${admin?'':' disabled'}> ${esc(t[1])}</label>`).join('')}</details>`;}).join('')}
+      ${admin?'<div class="aksi-form"><button class="btn btn-utama">Simpan perkembangan</button></div>':''}</form>${CATATAN}`;
+    if(admin)$('f-ceklis').onsubmit=simpan;}
+  async function simpan(e){e.preventDefault();const b=e.submitter;b.disabled=true;
+    const dipilih=[...document.querySelectorAll('input[name=tugas]:checked')].map(x=>x.value),d=bedakan(tersimpan,dipilih);
+    if(!d.tambah.length&&!d.hapus.length){b.disabled=false;pesan('Tidak ada perubahan untuk disimpan.','pesan-info');return;}
+    let err=null;
+    if(d.tambah.length){({error:err}=await sb.from('pencapaian_perkembangan').upsert(d.tambah.map(k=>({nik_anak:anak.nik_anak,kode_tugas:k})),{onConflict:'nik_anak,kode_tugas',ignoreDuplicates:true}));}
+    if(!err&&d.hapus.length){({error:err}=await sb.from('pencapaian_perkembangan').delete().eq('nik_anak',anak.nik_anak).in('kode_tugas',d.hapus));}
+    b.disabled=false;
+    if(err){pesan(err.code==='42501'?'Anda tidak memiliki izin untuk tindakan ini.':galatId(err),'pesan-galat');await muat();return;}
+    await muat();pesan('Capaian perkembangan berhasil diperbarui.','pesan-info');}
+  async function muat(){const {data,error}=await sb.from('pencapaian_perkembangan').select('kode_tugas').eq('nik_anak',anak.nik_anak);
+    if(error){pesan(galatId(error),'pesan-galat');return;}tersimpan=data.map(x=>x.kode_tugas);tampil();}
+  async function pilihAnak(q){const {data,error}=await sb.from('anak').select('*').or(`nik_anak.eq.${q},no_register_kms.eq.${q}`);
+    if(error){pesan(galatId(error),'pesan-galat');return;}
+    if(!data.length){anak=null;tampil();pesan('Data anak dengan NIK atau No. KMS tersebut tidak ditemukan.','pesan-galat');return;}anak=data[0];await muat();}
+  if(admin){
+    $('f-cari').onsubmit=e=>{e.preventDefault();$('pesan').hidden=true;const q=$('q').value.trim();if(!/^(\d{6}|\d{16})$/.test(q)){pesan('Masukkan NIK 16 digit atau No. KMS 6 digit.','pesan-galat');return;}pilihAnak(q);};
+    $('btn-reset').onclick=()=>{$('pesan').hidden=true;$('q').value='';anak=null;tersimpan=[];tampil();};
+    const c=new URLSearchParams(location.search).get('cari_anak')||new URLSearchParams(location.search).get('cari');if(c&&/^(\d{6}|\d{16})$/.test(c)){$('q').value=c;pilihAnak(c);}else tampil();
+  } else {const {data,error}=await sb.from('anak').select('*').order('nama_lengkap');
+    if(error){pesan(galatId(error),'pesan-galat');return;}
+    if(!data.length){$('f-cari').hidden=true;$('hasil').innerHTML='<div class="kosong"><p>Belum ada data anak.</p></div>';return;}
+    $('pilih').innerHTML=data.map(d=>`<option value="${esc(d.nik_anak)}">${esc(d.nama_lengkap)}</option>`).join('');
+    $('pilih').onchange=()=>{anak=data.find(d=>d.nik_anak===$('pilih').value);muat();};anak=data[0];muat();}
+});
+</script></body></html>

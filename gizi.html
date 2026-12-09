@@ -1,0 +1,72 @@
+<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Status Gizi | MIKAdO</title><link rel="stylesheet" href="css/mikado.css"></head><body><p style="padding:2rem" role="status">Memuat…</p>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="js/config.js"></script><script src="js/app.js"></script><script src="js/shell.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const tgl=t=>new Date(t+'T00:00:00').toLocaleDateString('id-ID',{day:'numeric',month:'short',year:'numeric'});
+const stOf=r=>Array.isArray(r.status_gizi)?r.status_gizi[0]:r.status_gizi;
+const OK=['Normal','Berat Normal','Tinggi Normal'],BAHAYA=['Gizi Buruk','Sangat Pendek','Obesitas'];
+function bd(l){if(!l||l==='-')return '<span class="badge">-</span>';
+  const k=OK.includes(l)?['badge-ok','✓']:BAHAYA.includes(l)?['badge-bahaya','▲']:l==='Tidak dihitung'?['','–']:['badge-waspada','!'];
+  return `<span class="badge ${k[0]}"><span aria-hidden="true">${k[1]}</span>${esc(l)}</span>`;}
+const SUMBER='Kepdirjen Kesprimkom No. HK.02.02/B/576/2025 (Juknis PMT Berbahan Pangan Lokal bagi Ibu Hamil dan Balita Bermasalah Gizi)';
+const VERIF='Penetapan sasaran dan pemberian makanan tambahan dilakukan tenaga kesehatan di Puskesmas setelah konfirmasi status gizi dan pemeriksaan penyakit penyerta. Informasi ini bukan pengganti pemeriksaan tenaga kesehatan.';
+function rekomendasi(s,usia){
+  if(!s)return {jenis:'belum',judul:'Status belum dihitung',pesan:['Status gizi belum tersedia untuk pengukuran ini.']};
+  if(usia<6)return {jenis:'asi',judul:'ASI eksklusif',pesan:['ASI eksklusif diberikan sampai usia 6 bulan. Mulai usia 6 bulan ditambah makanan pendamping ASI (MPASI), dan ASI dilanjutkan hingga usia 2 tahun atau lebih.']};
+  if(usia>59)return {jenis:'tidak',judul:'Rekomendasi menu belum tersedia',pesan:['Sumber resmi yang dipakai MIKAdO hanya memuat makanan tambahan untuk balita usia 6–59 bulan. Untuk usia ini, konsultasikan status gizi dan menu kepada tenaga gizi atau Puskesmas.']};
+  const kurang=['Gizi Buruk','Gizi Kurang'].includes(s.bb_u),lebih=s.bb_u==='Risiko Lebih'||['Risiko Lebih','Gizi Lebih','Obesitas'].includes(s.bb_tb),t=(s.tren||'').startsWith('T');
+  if(s.bb_tb==='Gizi Buruk')return {jenis:'rujuk',judul:'Gizi buruk: segera ke fasilitas kesehatan',pesan:['Balita gizi buruk tidak mendapat PMT lokal. Penanganannya mengikuti pedoman tata laksana gizi buruk di fasilitas kesehatan. Segera bawa anak ke Puskesmas atau rumah sakit.']};
+  if(s.bb_tb==='Gizi Kurang')return {jenis:'pmt',hari:56,judul:'Gizi kurang: makanan tambahan 56 hari',pesan:[]};
+  if(kurang&&!lebih)return {jenis:'pmt',hari:28,judul:'Berat badan kurang: makanan tambahan 28 hari',pesan:[]};
+  if(lebih)return {jenis:'rujuk',judul:'Risiko berat badan lebih: konfirmasi ke Puskesmas',pesan:['Temui tenaga kesehatan di Puskesmas untuk memastikan status gizi anak. Anak dengan risiko berat badan lebih tidak mendapat PMT lokal.']};
+  if(t)return {jenis:'pmt',hari:14,judul:'Berat badan tidak naik: makanan tambahan 14 hari',pesan:[]};
+  return {jenis:'normal',judul:'Status gizi baik',pesan:['Lanjutkan pemantauan pertumbuhan rutin di Posyandu setiap bulan. Setiap makan, isi piringku dengan protein hewani, dan lanjutkan ASI hingga usia 2 tahun atau lebih.']};}
+function standarEnergi(u){return u<=11?['175–200','3,5–8','4,4–13']:u<=23?['225–275','4,5–11','5,6–17,9']:['300–450','6–18','7,5–29,3'];}
+mulaiHalaman('gizi','Data Status Gizi Anak',async(box,p)=>{
+  const admin=p.role==='admin';let anak=null,rows=[],menu=[];
+  box.innerHTML=`<div id="pesan" class="pesan" role="alert" hidden></div>
+  <section class="panel"><div class="judul-panel"><h2>${admin?'Cari data':'Pilih anak'}</h2></div><form id="f-cari" class="bar-cari">${admin
+   ?'<input id="q" inputmode="numeric" placeholder="NIK (16 digit) atau No. KMS (6 digit)" aria-label="NIK atau No. KMS" required><button class="btn btn-utama">Tampilkan data</button><button type="button" class="btn btn-sekunder" id="btn-reset">Reset</button>'
+   :'<select id="pilih" aria-label="Pilih anak"></select>'}</form></section>
+  <section class="panel" style="margin-top:1rem"><div id="hasil"></div></section>
+  <dialog id="d-rek"><div id="rek-isi"></div><div class="aksi-form"><button class="btn btn-sekunder" id="rek-tutup">Tutup</button></div></dialog>`;
+  const pesan=(t,k)=>{const e=$('pesan');e.className='pesan '+k;e.textContent=t;e.hidden=false;};
+  $('rek-tutup').onclick=()=>$('d-rek').close();
+  const m=await sb.from('rekomendasi_gizi').select('*').eq('kategori_status','PMT Balita').order('id_resep');menu=m.error?[]:m.data;
+  function tampil(){const h=$('hasil');
+    if(!anak){h.innerHTML='<div class="kosong"><p>Masukkan NIK atau No. KMS di atas untuk menampilkan status gizi.</p></div>';return;}
+    if(!rows.length){h.innerHTML=`<p><strong>${esc(anak.nama_lengkap)}</strong></p><div class="kosong"><p>Belum ada pengukuran, jadi status gizi belum tersedia.</p></div>`;return;}
+    h.innerHTML=`<p><strong>${esc(anak.nama_lengkap)}</strong> · No. KMS ${esc(anak.no_register_kms)}</p><div class="gulir"><table class="tabel"><thead><tr><th>Tanggal</th><th>Usia</th><th>BB/U</th><th>TB/U</th><th>BB/TB</th><th>IMT/U</th><th>Tren</th><th>Rekomendasi</th></tr></thead><tbody>${rows.map((r,i)=>{const s=stOf(r);
+     return `<tr><td data-label="Tanggal">${tgl(r.tanggal_pengukuran)}</td><td data-label="Usia">${r.usia_bulan} bln</td>${s?`<td data-label="BB/U">${bd(s.bb_u)}</td><td data-label="TB/U">${bd(s.tb_u)}</td><td data-label="BB/TB">${bd(s.bb_tb)}</td><td data-label="IMT/U">${bd(s.imt_u)}</td><td data-label="Tren">${esc(s.tren||'-')}</td>`
+      :'<td data-label="Status" colspan="5"><span class="badge">Belum dihitung</span></td>'}<td data-label="Rekomendasi"><button class="btn btn-sekunder" data-rek="${i}">Lihat</button></td></tr>`;}).join('')}</tbody></table></div>
+     <p><small>Status mengikuti Permenkes 2/2020 (TB/U usia di atas 5 tahun: WHO 2007). Pengukuran terbaru ada di baris paling atas.</small></p>`;}
+  function bukaRek(i){const r=rows[i],s=stOf(r),x=rekomendasi(s,r.usia_bulan);let h=`<h2>${esc(x.judul)}</h2><p><small>${esc(anak.nama_lengkap)} · ${tgl(r.tanggal_pengukuran)} · usia ${r.usia_bulan} bulan</small></p>`+x.pesan.map(t=>`<p>${esc(t)}</p>`).join('');
+    if(x.jenis==='pmt'){const e=standarEnergi(r.usia_bulan),mu=menu.filter(d=>d.usia_min_bulan<=r.usia_bulan&&r.usia_bulan<=d.usia_max_bulan);
+      h+=`<p>Makanan tambahan lokal diberikan <strong>setiap hari selama ${x.hari} hari</strong>, sebagai tambahan dan bukan pengganti makanan utama, disertai edukasi pemberian makan. Utamakan protein hewani dari dua jenis lauk hewani (misalnya telur dan ikan). Hindari makanan dan minuman tinggi gula, pemanis buatan, pewarna, dan perasa, termasuk susu kental manis. Anak usia 6–23 bulan tetap melanjutkan ASI.</p>
+      <h3>Standar satu kali makan (balita 6–59 bulan)</h3><div class="gulir"><table class="tabel"><thead><tr><th>Bahan</th><th>Berat</th><th>Ukuran rumah tangga</th></tr></thead><tbody>
+      <tr><td data-label="Bahan">Makanan pokok (beras)</td><td data-label="Berat">50 g</td><td data-label="URT">½ gelas</td></tr><tr><td data-label="Bahan">Lauk hewani 1 (telur)</td><td data-label="Berat">30 g</td><td data-label="URT">1 butir telur ayam ukuran kecil</td></tr>
+      <tr><td data-label="Bahan">Lauk hewani 2 (ayam/ikan/daging)</td><td data-label="Berat">30 g</td><td data-label="URT">½ potong sedang ayam atau daging, ½ ekor ikan sedang</td></tr><tr><td data-label="Bahan">Lauk nabati (kacang/tempe/tahu)</td><td data-label="Berat">25 g</td><td data-label="URT">½ potong sedang</td></tr>
+      <tr><td data-label="Bahan">Sayur</td><td data-label="Berat">30 g</td><td data-label="URT">1/3 gelas (250 ml)</td></tr><tr><td data-label="Bahan">Buah</td><td data-label="Berat">50 g</td><td data-label="URT">1 buah</td></tr><tr><td data-label="Bahan">Minyak/lemak</td><td data-label="Berat">5 g</td><td data-label="URT">1 sendok teh</td></tr></tbody></table></div>
+      <p>Kebutuhan makanan tambahan per hari untuk usia ini: energi ${e[0]} kkal, protein ${e[1]} g, lemak ${e[2]} g.</p><h3>Contoh menu</h3>`;
+      h+=mu.length?`<ul>${mu.map(d=>`<li><strong>${esc(d.nama_menu)}</strong> <small>(${esc(d.kandungan_utama)})</small></li>`).join('')}</ul><p><small>Contoh dari siklus menu dokumen sumber untuk balita di atas 12 bulan. Sumber menu: ${esc(mu[0].sumber)}.</small></p>`
+       :`<p>Contoh menu pada dokumen sumber ditujukan untuk balita di atas 12 bulan. Untuk usia ${r.usia_bulan} bulan, menu disesuaikan dengan prinsip Pemberian Makan Bayi dan Anak (PMBA). Konsultasikan dengan tenaga gizi.</p>`;}
+    h+=`<hr><p><small>${esc(VERIF)}</small></p><p><small>Sumber: ${esc(SUMBER)}.</small></p>`;$('rek-isi').innerHTML=h;$('d-rek').showModal();}
+  $('hasil').onclick=e=>{const b=e.target.closest('[data-rek]');if(b)bukaRek(+b.dataset.rek);};
+  async function muat(){const {data,error}=await sb.from('pengukuran').select('*,status_gizi(*)').eq('nik_anak',anak.nik_anak).order('tanggal_pengukuran',{ascending:false}).order('id_pengukuran',{ascending:false});
+    if(error){pesan(galatId(error),'pesan-galat');return;}rows=data;tampil();}
+  async function pilihAnak(q){const {data,error}=await sb.from('anak').select('*').or(`nik_anak.eq.${q},no_register_kms.eq.${q}`);
+    if(error){pesan(galatId(error),'pesan-galat');return;}
+    if(!data.length){anak=null;tampil();pesan('Data tidak ditemukan. Periksa kembali NIK atau No. KMS.','pesan-galat');return;}anak=data[0];await muat();}
+  if(admin){
+    $('f-cari').onsubmit=e=>{e.preventDefault();$('pesan').hidden=true;const q=$('q').value.trim();if(!/^(\d{6}|\d{16})$/.test(q)){pesan('Masukkan NIK 16 digit atau No. KMS 6 digit.','pesan-galat');return;}pilihAnak(q);};
+    $('btn-reset').onclick=()=>{$('pesan').hidden=true;$('q').value='';anak=null;rows=[];tampil();};
+    const c=new URLSearchParams(location.search).get('cari');if(c&&/^(\d{6}|\d{16})$/.test(c)){$('q').value=c;pilihAnak(c);}else tampil();
+  } else {const {data,error}=await sb.from('anak').select('*').order('nama_lengkap');
+    if(error){pesan(galatId(error),'pesan-galat');return;}
+    if(!data.length){$('f-cari').hidden=true;$('hasil').innerHTML='<div class="kosong"><p>Belum ada data anak.</p></div>';return;}
+    $('pilih').innerHTML=data.map(d=>`<option value="${esc(d.nik_anak)}">${esc(d.nama_lengkap)}</option>`).join('');
+    $('pilih').onchange=()=>{anak=data.find(d=>d.nik_anak===$('pilih').value);muat();};anak=data[0];muat();}
+});
+</script></body></html>

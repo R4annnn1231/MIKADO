@@ -1,0 +1,28 @@
+<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pesan Dukungan | MIKAdO</title><link rel="stylesheet" href="css/mikado.css"></head><body><p style="padding:2rem" role="status">Memuat…</p>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="js/config.js"></script><script src="js/app.js"></script><script src="js/shell.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const waktu=t=>new Date(t).toLocaleString('id-ID',{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
+mulaiHalaman('pesan','Pesan Dukungan',async(box,p)=>{
+  if(p.role!=='admin'){box.innerHTML='<div class="panel kosong"><p>Halaman ini khusus admin.</p></div>';return;}
+  box.innerHTML='<div id="pesan" class="pesan" role="alert" hidden></div><section class="panel"><div id="isi"><p role="status">Memuat pesan…</p></div></section>';
+  const info=(t,k)=>{const e=$('pesan');e.className='pesan '+k;e.textContent=t;e.hidden=false;};
+  let rows=[];
+  async function muat(){
+    const {data,error}=await sb.from('pesan_dukungan').select('*,profiles(username)').order('dibuat',{ascending:false});
+    if(error){$('isi').innerHTML='<div class="pesan pesan-galat">Pesan tidak dapat dimuat. Pastikan 005_pesan_dukungan.sql sudah dijalankan, lalu muat ulang.</div>';return;}
+    rows=data;const baru=rows.filter(r=>r.status==='baru').length;
+    $('isi').innerHTML=rows.length?`<p><strong>${baru}</strong> pesan baru dari ${rows.length} pesan.</p><div class="gulir"><table class="tabel"><thead><tr><th>Waktu</th><th>Pengirim</th><th>Pesan</th><th>Status</th><th>Aksi</th></tr></thead><tbody>${rows.map(r=>`<tr>
+      <td data-label="Waktu">${waktu(r.dibuat)}</td><td data-label="Pengirim">${esc(r.profiles&&r.profiles.username||'-')}</td><td data-label="Pesan" style="white-space:pre-line">${esc(r.pesan)}</td>
+      <td data-label="Status">${r.status==='baru'?'<span class="badge badge-waspada"><span aria-hidden="true">!</span>Baru</span>':'<span class="badge badge-ok"><span aria-hidden="true">✓</span>Selesai</span>'}</td>
+      <td data-label="Aksi"><button class="btn btn-sekunder" data-st="${r.id}">${r.status==='baru'?'Tandai selesai':'Buka kembali'}</button></td></tr>`).join('')}</tbody></table></div>`
+     :'<div class="kosong"><p>Belum ada pesan dari pengguna.</p></div>';}
+  $('isi').onclick=async e=>{const b=e.target.closest('[data-st]');if(!b)return;const r=rows.find(x=>x.id==b.dataset.st);b.disabled=true;
+    const {data,error}=await sb.from('pesan_dukungan').update({status:r.status==='baru'?'selesai':'baru'}).eq('id',r.id).select();
+    if(error||!data.length){b.disabled=false;info('Status tidak tersimpan. Anda tidak memiliki izin atau data tidak ditemukan.','pesan-galat');return;}
+    await muat();};
+  await muat();
+});
+</script></body></html>

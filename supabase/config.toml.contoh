@@ -1,0 +1,7 @@
+# Tambahkan ke supabase/config.toml proyek Anda. verify_jwt=false karena proyek memakai Publishable Key:
+# pemeriksaan pengguna dilakukan DI DALAM fungsi (ai-chat memverifikasi sesi login; api-dinkes memverifikasi X-API-KEY).
+[functions.ai-chat]
+verify_jwt = false
+
+[functions.api-dinkes]
+verify_jwt = false
